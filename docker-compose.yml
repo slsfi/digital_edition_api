@@ -35,6 +35,7 @@ services:
         restart: unless-stopped
     redis:
         image: docker.io/valkey/valkey:8.1.11
+        restart: unless-stopped
         volumes:
             - redis:/data
 volumes:
