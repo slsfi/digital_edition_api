@@ -3,6 +3,7 @@ import logging
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import select
+from sqlalchemy.exc import MultipleResultsFound
 from datetime import datetime
 
 from sls_api.endpoints.generics import cms_required, db_engine, get_project_id_from_name, get_table, \
@@ -236,15 +237,15 @@ def add_new_project() -> ResponseReturnValue:
         return create_error_response("Unexpected error: failed to create new project.", 500)
 
 
-@publishing_tools.route("/projects/<int:project_id>/edit/", methods=["POST"])
+@publishing_tools.route("/<string:project>/edit/", methods=["POST"])
 @cms_required(edit=True)
-def edit_project(project_id: int) -> ResponseReturnValue:
+def edit_project(project: str) -> ResponseReturnValue:
     """
     Edit fields of the specified project.
 
     URL Path Parameters:
 
-    - project_id (int, required): The ID of the project to edit.
+    - project (str, required): The name of the project to edit.
 
     POST Data Parameters in JSON Format (at least one required):
 
@@ -271,7 +272,7 @@ def edit_project(project_id: int) -> ResponseReturnValue:
 
     Example Request:
 
-        POST /projects/123/edit/
+        POST /digitaledition/projectname/edit/
         Body:
         {
             "published": 2
@@ -296,19 +297,17 @@ def edit_project(project_id: int) -> ResponseReturnValue:
 
         {
             "success": false,
-            "message": "Validation error: 'project_id' must be a positive integer.",
+            "message": "Update failed: no project with the provided name found.",
             "data": null
         }
 
     Status Codes:
 
     - 200 - OK: The project was successfully updated.
-    - 400 - Bad Request: Invalid `project_id`, field values or no data provided.
-    - 500 - Internal Server Error: Database query or execution failed.
+    - 400 - Bad Request: Unknown project name, invalid field values, or no data provided.
+    - 403 - Forbidden: The user lacks permission to edit the named project.
+    - 500 - Internal Server Error: Multiple projects have the same name or the database operation failed.
     """
-    if project_id < 1:
-        return create_error_response("Validation error: 'project_id' must be a positive integer.")
-
     # Verify that request data was provided
     request_data = request.get_json()
     if not request_data:
@@ -353,21 +352,24 @@ def edit_project(project_id: int) -> ResponseReturnValue:
                 project_table = get_table("project")
                 stmt = (
                     project_table.update()
-                    .where(project_table.c.id == project_id)
+                    .where(project_table.c.name == project)
                     .values(**values)
                     .returning(*project_table.c)  # Return the updated row
                 )
-                updated_row = connection.execute(stmt).first()
+                # Roll back if more than one project has this name.
+                updated_row = connection.execute(stmt).one_or_none()
 
                 if updated_row is None:
-                    # No row was returned; project_id invalid
-                    return create_error_response("Update failed: no project with the provided 'project_id' found.")
+                    return create_error_response("Update failed: no project with the provided name found.")
 
                 return create_success_response(
                     message="Project updated.",
                     data=updated_row._asdict()
                 )
 
+    except MultipleResultsFound:
+        logger.exception("Multiple projects match the name %r.", project)
+        return create_error_response("Update failed: multiple projects match the provided name.", 500)
     except Exception:
         logger.exception("Exception updating project.")
         return create_error_response("Unexpected error: failed to update project.", 500)
