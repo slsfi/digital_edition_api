@@ -18,11 +18,11 @@ setup(
         'passlib==1.7.4',
         'Pillow==13.0.0',
         'psycopg2-binary==2.9.13',
-        'PyMySQL==1.2.3',
+        'PyMySQL==1.2.4',
         'ruamel.yaml==0.19.1',
         'requests==2.34.2',
         'saxonche==13.1.1',
-        'sqlalchemy==2.1.6',
+        'sqlalchemy==2.1.9',
         'uwsgi==2.0.31',
         'werkzeug==3.1.9'
     ]

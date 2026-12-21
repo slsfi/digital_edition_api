@@ -254,19 +254,46 @@ def get_gallery_data(project: str, gallery_id: int, lang: str | None = None) -> 
     try:
         connection = db_engine.connect()
         project_id = get_project_id_from_name(project)
-        sql = sqlalchemy.sql.text("""SELECT mc.id as collection_id, m.image_filename_front AS front, m.image_filename_back AS back,
-                                    mc.image_path AS folder,
-                                    (SELECT text FROM translation_text tt JOIN translation t ON t.id = tt.translation_id WHERE t.id = mc.title_translation_id AND tt.language = :lang) AS title,
-                                    tt_desc.text AS description,
-                                    (select text from translation_text where translation_id = m.title_translation_id and language = :lang) as media_title_translation, tt_desc.text AS description,
-                                    (select full_name from subject where id in (select subject_id from media_connection where media_id = m.id )  limit 1) as subject_name
-                                    FROM media m
-                                    JOIN media_collection mc ON m.media_collection_id = mc.id
-                                    JOIN translation t_desc ON t_desc.id = m.description_translation_id
-                                    JOIN translation_text tt_desc ON tt_desc.translation_id = t_desc.id AND tt_desc.language=:lang
-                                    WHERE mc.project_id = :p_id
-                                    AND mc.id= :gallery_id
-                                    AND m.type='image_ref' AND m.deleted != 1 """).bindparams(gallery_id=gallery_id, p_id=project_id, lang=lang)
+        # Translation rows are optional and can repeat. Pick one per field without
+        # multiplying or dropping media rows when several images share a translation.
+        sql = sqlalchemy.sql.text("""
+            SELECT mc.id AS collection_id,
+                   m.image_filename_front AS front,
+                   m.image_filename_back AS back,
+                   mc.image_path AS folder,
+                   (
+                       SELECT tt.text
+                       FROM translation_text tt
+                       WHERE tt.translation_id = mc.title_translation_id AND tt.language = :lang
+                       ORDER BY tt.id
+                       LIMIT 1
+                   ) AS title,
+                   (
+                       SELECT tt.text
+                       FROM translation_text tt
+                       WHERE tt.translation_id = m.description_translation_id AND tt.language = :lang
+                       ORDER BY tt.id
+                       LIMIT 1
+                   ) AS description,
+                   (
+                       SELECT tt.text
+                       FROM translation_text tt
+                       WHERE tt.translation_id = m.title_translation_id AND tt.language = :lang
+                       ORDER BY tt.id
+                       LIMIT 1
+                   ) AS media_title_translation,
+                   (
+                       SELECT s.full_name
+                       FROM subject s
+                       WHERE s.id IN (SELECT subject_id FROM media_connection WHERE media_id = m.id)
+                       LIMIT 1
+                   ) AS subject_name
+            FROM media m
+            JOIN media_collection mc ON m.media_collection_id = mc.id
+            WHERE mc.project_id = :p_id
+              AND mc.id = :gallery_id
+              AND m.type = 'image_ref' AND m.deleted != 1
+        """).bindparams(gallery_id=gallery_id, p_id=project_id, lang=lang)
         results = []
         for row in connection.execute(sql).fetchall():
             if row is not None:
